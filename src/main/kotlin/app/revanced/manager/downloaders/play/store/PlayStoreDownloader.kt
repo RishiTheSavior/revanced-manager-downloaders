@@ -19,9 +19,7 @@ import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import java.util.Properties
 import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
-import kotlin.io.path.fileSize
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.outputStream
 
@@ -100,20 +98,18 @@ val playStoreDownloader = Downloader(R.string.play_store) {
             }
 
             val apkFiles = apkDir.listDirectoryEntries()
-            if (apkFiles.size == 1) {
+            if (apkFiles.size == 1)
                 Files.copy(apkFiles.first(), outputStream)
-            } else {
-                // The Play Store only serves the splits this device needs, so there is nothing to filter here.
-                val mergedApk = Files.createTempFile("play_dl", ".apk")
-                try {
-                    Merger.merge(apkDir).use { it.writeTo(mergedApk) }
+            else {
+                // Writing the merged APK to a stream buffers and recompresses every entry in memory,
+                // which exhausts the heap for large apps. Writing it to a file first does not.
+                val mergedApkFile = apkDir.resolve("merged.apk").toFile()
+                Merger.merge(apkDir).writeApk(mergedApkFile)
 
-                    reportSize(mergedApk.fileSize())
-                    Files.copy(mergedApk, outputStream)
-                } finally {
-                    mergedApk.deleteIfExists()
-                }
+                reportSize(mergedApkFile.length())
+                mergedApkFile.inputStream().use { it.copyTo(outputStream) }
             }
+
         } finally {
             apkDir.deleteRecursively()
         }
